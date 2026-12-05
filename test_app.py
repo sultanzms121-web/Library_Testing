@@ -117,3 +117,29 @@ def test_load_user_not_found():
 def test_load_user_db_failure():
     with patch.object(app_module, "get_db_connection", return_value=None):
         assert app_module.load_user("1") is None
+
+
+# --- VIEW ROUTES ---
+
+
+def test_index_requires_login(client):
+    resp = client.get("/")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_index_authenticated_renders_template(client):
+    login_session(client, user_id=1)
+    auth_conn = make_auth_conn(user_id=1, username="alice")
+    with (
+        patch.object(app_module, "get_db_connection", return_value=auth_conn),
+        patch.object(app_module, "render_template", return_value="INDEX_OK") as mock_render,
+    ):
+        resp = client.get("/")
+
+    assert resp.status_code == 200
+    assert resp.get_data(as_text=True) == "INDEX_OK"
+    mock_render.assert_called_once()
+    args, kwargs = mock_render.call_args
+    assert args[0] == "index.html"
+    assert kwargs["current_user"].id == 1
