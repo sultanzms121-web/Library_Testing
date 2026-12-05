@@ -463,3 +463,45 @@ def test_update_user_db_connection_failed(client):
 
     assert resp.status_code == 500
     assert resp.get_json() == {"error": "Database connection failed"}
+
+
+def test_delete_user_self_success_and_logs_out(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock()
+    with patch.object(
+        app_module,
+        "get_db_connection",
+        side_effect=[make_auth_conn(user_id=1), route_conn],
+    ):
+        resp = client.delete("/api/users/1")
+
+    assert resp.status_code == 200
+    assert resp.get_json() == {"message": "User deleted"}
+    cursor.execute.assert_called_once_with("DELETE FROM users WHERE user_id = %s", (1,))
+    route_conn.commit.assert_called_once()
+
+    me_resp = client.get("/api/auth/me")
+    assert me_resp.get_json() == {"authenticated": False}
+
+
+def test_delete_user_other_user_forbidden(client):
+    login_session(client, user_id=1)
+    with patch.object(app_module, "get_db_connection", return_value=make_auth_conn(user_id=1)):
+        resp = client.delete("/api/users/99")
+
+    assert resp.status_code == 403
+    assert resp.get_json() == {"error": "Unauthorized"}
+
+
+def test_delete_user_mysql_error(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(execute_side_effect=mysql.connector.Error("fk error"))
+    with patch.object(
+        app_module,
+        "get_db_connection",
+        side_effect=[make_auth_conn(user_id=1), route_conn],
+    ):
+        resp = client.delete("/api/users/1")
+
+    assert resp.status_code == 500
+    assert "fk error" in resp.get_json()["error"]
