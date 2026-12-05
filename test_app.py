@@ -611,3 +611,106 @@ def test_create_news_error_returns_500(client):
 
     assert resp.status_code == 500
     assert "error" in resp.get_json()
+
+
+def test_update_news_owner_success(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(fetchone={"user_id": 1})
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.put("/api/news/10", json={"title": "New Title", "body": "New Body"})
+
+    assert resp.status_code == 200
+    assert resp.get_json() == {"message": "Success"}
+    assert cursor.execute.call_count == 2
+    assert cursor.execute.call_args_list[1][0][1] == ("New Title", "New Body", 10)
+    route_conn.commit.assert_called_once()
+
+
+def test_update_news_not_found(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(fetchone=None)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.put("/api/news/404", json={"title": "T", "body": "B"})
+
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "News not found"}
+
+
+def test_update_news_not_owner_forbidden(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(fetchone={"user_id": 99})
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.put("/api/news/10", json={"title": "T", "body": "B"})
+
+    assert resp.status_code == 403
+    assert resp.get_json() == {"error": "Unauthorized"}
+
+
+def test_delete_news_owner_success(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(fetchone={"user_id": 1})
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.delete("/api/news/10")
+
+    assert resp.status_code == 200
+    assert resp.get_json() == {"message": "Success"}
+    assert cursor.execute.call_args_list[1][0] == (
+        "DELETE FROM news WHERE news_id=%s",
+        (10,),
+    )
+    route_conn.commit.assert_called_once()
+
+
+def test_delete_news_not_found(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(fetchone=None)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.delete("/api/news/404")
+
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "News not found"}
+
+
+def test_delete_news_not_owner_forbidden(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(fetchone={"user_id": 2})
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.delete("/api/news/10")
+
+    assert resp.status_code == 403
+    assert resp.get_json() == {"error": "Unauthorized"}
+
+
+def test_news_item_db_connection_failed(client):
+    login_session(client, user_id=1)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), None]
+    ):
+        resp = client.delete("/api/news/10")
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
+
+
+def test_news_item_mysql_error(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(execute_side_effect=mysql.connector.Error("db err"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.put("/api/news/10", json={"title": "T", "body": "B"})
+
+    assert resp.status_code == 500
+    assert "db err" in resp.get_json()["error"]
