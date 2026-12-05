@@ -341,3 +341,41 @@ def test_me_unauthenticated(client):
     resp = client.get("/api/auth/me")
     assert resp.status_code == 200
     assert resp.get_json() == {"authenticated": False}
+
+
+# --- USERS API ---
+
+
+def test_get_users_requires_login(client):
+    resp = client.get("/api/users")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_get_users_success(client):
+    login_session(client, user_id=1)
+    users_rows = [
+        {"user_id": 2, "username": "bob", "email": "bob@example.com", "age": 30, "contact_number": "123"},
+        {"user_id": 1, "username": "alice", "email": "alice@example.com", "age": 28, "contact_number": "456"},
+    ]
+    route_conn, cursor = make_db_mock(fetchall=users_rows)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.get("/api/users")
+
+    assert resp.status_code == 200
+    assert resp.get_json() == users_rows
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_get_users_db_connection_failed(client):
+    login_session(client, user_id=1)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), None]
+    ):
+        resp = client.get("/api/users")
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
