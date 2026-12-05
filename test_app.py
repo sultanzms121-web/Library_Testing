@@ -801,3 +801,47 @@ def test_generate_news_image_all_models_fail(tmp_path, monkeypatch):
     log_text = (tmp_path / "debug_log.txt").read_text()
     assert "[20] ERROR with flux: flux down" in log_text
     assert "[20] ERROR with turbo: turbo down" in log_text
+
+
+# --- DATABASE SETUP TESTS ---
+
+
+def test_init_db_seeds_when_empty():
+    conn, cursor = make_db_mock()
+    cursor.fetchone.return_value = (0,)
+    cursor.fetchall.return_value = [(i,) for i in range(1, 11)]
+
+    with patch.object(database_setup.mysql.connector, "connect", return_value=conn) as mock_connect:
+        database_setup.init_db()
+
+    mock_connect.assert_called_once_with(**database_setup.db_config)
+    assert cursor.executemany.call_count == 2
+    users_batch = cursor.executemany.call_args_list[0][0][1]
+    news_batch = cursor.executemany.call_args_list[1][0][1]
+    assert len(users_batch) == 10
+    assert len(news_batch) == 30
+    assert conn.commit.call_count == 2
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_init_db_skips_seed_when_data_exists():
+    conn, cursor = make_db_mock()
+    cursor.fetchone.return_value = (10,)
+
+    with patch.object(database_setup.mysql.connector, "connect", return_value=conn):
+        database_setup.init_db()
+
+    cursor.executemany.assert_not_called()
+    conn.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_init_db_handles_mysql_error():
+    with patch.object(
+        database_setup.mysql.connector,
+        "connect",
+        side_effect=mysql.connector.Error("XAMPP offline"),
+    ):
+        database_setup.init_db()
