@@ -68,3 +68,21 @@ def test_user_model_attributes():
 def test_user_model_default_role():
     user = app_module.User(1, "alice", "alice@example.com")
     assert user.role == "user"
+
+
+def test_get_db_connection_success():
+    fake_conn = MagicMock()
+    with patch.object(app_module.mysql.connector, "connect", return_value=fake_conn) as mock_connect:
+        conn = app_module.get_db_connection()
+
+    assert conn is fake_conn
+    mock_connect.assert_called_once_with(**app_module.DB_CONFIG)
+
+
+def test_get_db_connection_error_returns_none():
+    with patch.object(
+        app_module.mysql.connector,
+        "connect",
+        side_effect=mysql.connector.Error("connection refused"),
+    ):
+        assert app_module.get_db_connection() is None
