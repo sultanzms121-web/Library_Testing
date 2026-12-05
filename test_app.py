@@ -162,3 +162,48 @@ def test_login_page_authenticated_redirects_home(client):
 
     assert resp.status_code == 302
     assert resp.headers["Location"].endswith("/")
+
+
+# --- AUTH API ---
+
+
+def test_register_success(client):
+    conn, cursor = make_db_mock(fetchone=None, lastrowid=42)
+    payload = {
+        "username": "newuser",
+        "email": "new@example.com",
+        "password": "secret-password",
+        "age": 25,
+        "contact_number": "555-0199",
+    }
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        resp = client.post("/api/auth/register", json=payload)
+
+    assert resp.status_code == 201
+    body = resp.get_json()
+    assert body == {
+        "message": "Registered successfully",
+        "user": {"id": 42, "username": "newuser"},
+    }
+    assert cursor.execute.call_count == 2
+    insert_args = cursor.execute.call_args_list[1][0][1]
+    assert insert_args[0] == "newuser"
+    assert insert_args[1] == "new@example.com"
+    assert check_password_hash(insert_args[2], "secret-password")
+    assert insert_args[3] == 25
+    assert insert_args[4] == "555-0199"
+    conn.commit.assert_called_once()
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_register_optional_fields_default_none(client):
+    conn, cursor = make_db_mock(fetchone=None, lastrowid=12)
+    payload = {"username": "minimal", "email": "min@example.com", "password": "pw"}
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        resp = client.post("/api/auth/register", json=payload)
+
+    assert resp.status_code == 201
+    insert_args = cursor.execute.call_args_list[1][0][1]
+    assert insert_args[3] is None
+    assert insert_args[4] is None
