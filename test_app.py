@@ -379,3 +379,39 @@ def test_get_users_db_connection_failed(client):
 
     assert resp.status_code == 500
     assert resp.get_json() == {"error": "Database connection failed"}
+
+
+def test_create_user_success(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(lastrowid=99)
+    payload = {
+        "username": "charlie",
+        "email": "charlie@example.com",
+        "age": 33,
+        "contact_number": "555-3333",
+    }
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.post("/api/users", json=payload)
+
+    assert resp.status_code == 201
+    assert resp.get_json() == {"message": "User created", "id": 99}
+    route_conn.commit.assert_called_once()
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_create_user_mysql_error(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock(execute_side_effect=mysql.connector.Error("bad query"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.post(
+            "/api/users",
+            json={"username": "x", "email": "x@y.com", "age": 20, "contact_number": "0"},
+        )
+
+    assert resp.status_code == 500
+    assert "bad query" in resp.get_json()["error"]
