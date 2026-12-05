@@ -569,3 +569,45 @@ def test_get_news_db_connection_failed(client):
 
     assert resp.status_code == 500
     assert resp.get_json() == {"error": "Database connection failed"}
+
+
+def test_create_news_success_starts_background_thread(client):
+    login_session(client, user_id=7)
+    route_conn, cursor = make_db_mock(lastrowid=55)
+    mock_thread = MagicMock()
+    with (
+        patch.object(
+            app_module,
+            "get_db_connection",
+            side_effect=[make_auth_conn(user_id=7), route_conn],
+        ),
+        patch.object(app_module.threading, "Thread", return_value=mock_thread) as mock_thread_cls,
+    ):
+        resp = client.post(
+            "/api/news", json={"title": "AI News", "body": "Detailed article body."}
+        )
+
+    assert resp.status_code == 201
+    assert resp.get_json() == {"message": "News added"}
+    cursor.execute.assert_called_once_with(
+        "INSERT INTO news (title, body, user_id) VALUES (%s, %s, %s)",
+        ("AI News", "Detailed article body.", 7),
+    )
+    route_conn.commit.assert_called_once()
+    mock_thread_cls.assert_called_once_with(
+        target=app_module.generate_news_image,
+        args=(55, "AI News", "Detailed article body."),
+    )
+    mock_thread.start.assert_called_once()
+
+
+def test_create_news_error_returns_500(client):
+    login_session(client, user_id=1)
+    route_conn, _ = make_db_mock()
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.post("/api/news", json={"title": "Missing body"})
+
+    assert resp.status_code == 500
+    assert "error" in resp.get_json()
