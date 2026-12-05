@@ -1,0 +1,52 @@
+import os
+import sys
+from unittest.mock import MagicMock, patch
+
+import mysql.connector
+import pytest
+from werkzeug.security import check_password_hash, generate_password_hash
+
+# Ensure imports resolve to this repository even when pytest runs from a parent folder.
+REPO_DIR = os.path.dirname(os.path.abspath(__file__))
+if REPO_DIR not in sys.path:
+    sys.path.insert(0, REPO_DIR)
+
+import app as app_module  # noqa: E402
+import database_setup  # noqa: E402
+
+
+def make_db_mock(fetchone=None, fetchall=None, lastrowid=1, execute_side_effect=None):
+    """Create a mocked MySQL connection and cursor pair."""
+    mock_cursor = MagicMock()
+    mock_cursor.fetchone.return_value = fetchone
+    mock_cursor.fetchall.return_value = [] if fetchall is None else fetchall
+    mock_cursor.lastrowid = lastrowid
+    if execute_side_effect is not None:
+        mock_cursor.execute.side_effect = execute_side_effect
+
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value = mock_cursor
+    return mock_conn, mock_cursor
+
+
+def make_auth_conn(user_id=1, username="alice", email="alice@example.com"):
+    """Create a mock DB connection that resolves load_user for an active session."""
+    conn, _ = make_db_mock(
+        fetchone={"user_id": user_id, "username": username, "email": email}
+    )
+    return conn
+
+
+def login_session(client, user_id=1):
+    """Populate Flask-Login's session key so subsequent requests load the user."""
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+
+
+@pytest.fixture
+def client():
+    """Return a Flask test client with TESTING enabled."""
+    app_module.app.config["TESTING"] = True
+    with app_module.app.test_client() as test_client:
+        yield test_client
