@@ -143,3 +143,22 @@ def test_index_authenticated_renders_template(client):
     args, kwargs = mock_render.call_args
     assert args[0] == "index.html"
     assert kwargs["current_user"].id == 1
+
+
+def test_login_page_unauthenticated(client):
+    with patch.object(app_module, "render_template", return_value="LOGIN_OK") as mock_render:
+        resp = client.get("/login")
+
+    assert resp.status_code == 200
+    assert resp.get_data(as_text=True) == "LOGIN_OK"
+    mock_render.assert_called_once_with("login.html")
+
+
+def test_login_page_authenticated_redirects_home(client):
+    login_session(client, user_id=1)
+    auth_conn = make_auth_conn(user_id=1)
+    with patch.object(app_module, "get_db_connection", return_value=auth_conn):
+        resp = client.get("/login")
+
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/")
