@@ -415,3 +415,51 @@ def test_create_user_mysql_error(client):
 
     assert resp.status_code == 500
     assert "bad query" in resp.get_json()["error"]
+
+
+def test_update_user_self_success(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock()
+    payload = {
+        "username": "alice_updated",
+        "email": "alice2@example.com",
+        "age": 29,
+        "contact_number": "999",
+    }
+    with patch.object(
+        app_module,
+        "get_db_connection",
+        side_effect=[make_auth_conn(user_id=1), route_conn],
+    ):
+        resp = client.put("/api/users/1", json=payload)
+
+    assert resp.status_code == 200
+    assert resp.get_json() == {"message": "User updated"}
+    cursor.execute.assert_called_once()
+    route_conn.commit.assert_called_once()
+
+
+def test_update_user_other_user_forbidden(client):
+    login_session(client, user_id=1)
+    with patch.object(app_module, "get_db_connection", return_value=make_auth_conn(user_id=1)):
+        resp = client.put(
+            "/api/users/2",
+            json={"username": "hacker", "email": "h@x.com", "age": 20, "contact_number": "0"},
+        )
+
+    assert resp.status_code == 403
+    assert resp.get_json() == {"error": "Unauthorized"}
+
+
+def test_update_user_db_connection_failed(client):
+    login_session(client, user_id=1)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), None]
+    ):
+        resp = client.put(
+            "/api/users/1",
+            json={"username": "a", "email": "a@b.com", "age": 20, "contact_number": "0"},
+        )
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
