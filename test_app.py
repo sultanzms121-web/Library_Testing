@@ -532,3 +532,40 @@ def test_get_user_news_db_connection_failed(client):
 
     assert resp.status_code == 500
     assert resp.get_json() == {"error": "Database connection failed"}
+
+
+# --- NEWS API ---
+
+
+def test_get_news_requires_login(client):
+    resp = client.get("/api/news")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_get_news_success(client):
+    login_session(client, user_id=1)
+    articles = [
+        {"news_id": 1, "title": "Breaking", "body": "Story", "username": "alice"}
+    ]
+    route_conn, cursor = make_db_mock(fetchall=articles)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.get("/api/news")
+
+    assert resp.status_code == 200
+    assert resp.get_json() == articles
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_get_news_db_connection_failed(client):
+    login_session(client, user_id=1)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), None]
+    ):
+        resp = client.get("/api/news")
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
