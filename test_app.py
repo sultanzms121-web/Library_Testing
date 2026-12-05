@@ -50,3 +50,21 @@ def client():
     app_module.app.config["TESTING"] = True
     with app_module.app.test_client() as test_client:
         yield test_client
+
+
+# --- MODEL & DB CONNECTION TESTS ---
+
+
+def test_user_model_attributes():
+    user = app_module.User(7, "bob", "bob@example.com", role="admin")
+    assert user.id == 7
+    assert user.username == "bob"
+    assert user.email == "bob@example.com"
+    assert user.role == "admin"
+    assert user.is_authenticated is True
+    assert user.get_id() == "7"
+
+
+def test_user_model_default_role():
+    user = app_module.User(1, "alice", "alice@example.com")
+    assert user.role == "user"
