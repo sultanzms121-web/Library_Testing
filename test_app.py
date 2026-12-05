@@ -86,3 +86,34 @@ def test_get_db_connection_error_returns_none():
         side_effect=mysql.connector.Error("connection refused"),
     ):
         assert app_module.get_db_connection() is None
+
+
+def test_load_user_found():
+    conn, cursor = make_db_mock(
+        fetchone={"user_id": 5, "username": "eve", "email": "eve@example.com"}
+    )
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        user = app_module.load_user("5")
+
+    assert isinstance(user, app_module.User)
+    assert user.id == 5
+    assert user.username == "eve"
+    assert user.email == "eve@example.com"
+    cursor.execute.assert_called_once_with("SELECT * FROM users WHERE user_id = %s", ("5",))
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_load_user_not_found():
+    conn, cursor = make_db_mock(fetchone=None)
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        user = app_module.load_user("999")
+
+    assert user is None
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_load_user_db_failure():
+    with patch.object(app_module, "get_db_connection", return_value=None):
+        assert app_module.load_user("1") is None
