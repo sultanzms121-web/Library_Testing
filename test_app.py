@@ -247,3 +247,77 @@ def test_register_mysql_error(client):
     assert "insert error" in resp.get_json()["error"]
     cursor.close.assert_called_once()
     conn.close.assert_called_once()
+
+
+def test_login_success_and_me_and_logout_flow(client):
+    hashed = generate_password_hash("correct-horse")
+    login_conn, _ = make_db_mock(
+        fetchone={
+            "user_id": 10,
+            "username": "alice",
+            "email": "alice@example.com",
+            "password_hash": hashed,
+        }
+    )
+    me_auth_conn = make_auth_conn(user_id=10, username="alice")
+    logout_auth_conn = make_auth_conn(user_id=10, username="alice")
+
+    with patch.object(
+        app_module,
+        "get_db_connection",
+        side_effect=[login_conn, me_auth_conn, logout_auth_conn],
+    ):
+        login_resp = client.post(
+            "/api/auth/login", json={"username": "alice", "password": "correct-horse"}
+        )
+        assert login_resp.status_code == 200
+        assert login_resp.get_json() == {
+            "message": "Logged in successfully",
+            "user": {"id": 10, "username": "alice"},
+        }
+
+        me_resp = client.get("/api/auth/me")
+        assert me_resp.status_code == 200
+        assert me_resp.get_json() == {
+            "authenticated": True,
+            "user": {"id": 10, "username": "alice"},
+        }
+
+        logout_resp = client.post("/api/auth/logout")
+        assert logout_resp.status_code == 200
+        assert logout_resp.get_json() == {"message": "Logged out successfully"}
+
+    after_logout = client.get("/api/auth/me")
+    assert after_logout.status_code == 200
+    assert after_logout.get_json() == {"authenticated": False}
+
+
+@pytest.mark.parametrize(
+    "db_user",
+    [
+        None,
+        {
+            "user_id": 1,
+            "username": "alice",
+            "email": "alice@example.com",
+            "password_hash": generate_password_hash("real-pass"),
+        },
+        {
+            "user_id": 2,
+            "username": "legacy",
+            "email": "legacy@example.com",
+            "password_hash": None,
+        },
+    ],
+)
+def test_login_invalid_credentials(client, db_user):
+    conn, cursor = make_db_mock(fetchone=db_user)
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        resp = client.post(
+            "/api/auth/login", json={"username": "alice", "password": "wrong-pass"}
+        )
+
+    assert resp.status_code == 401
+    assert resp.get_json() == {"error": "Invalid username or password"}
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
