@@ -321,3 +321,23 @@ def test_login_invalid_credentials(client, db_user):
     assert resp.get_json() == {"error": "Invalid username or password"}
     cursor.close.assert_called_once()
     conn.close.assert_called_once()
+
+
+def test_login_db_connection_failed(client):
+    with patch.object(app_module, "get_db_connection", return_value=None):
+        resp = client.post("/api/auth/login", json={"username": "a", "password": "b"})
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
+
+
+def test_logout_requires_login(client):
+    resp = client.post("/api/auth/logout")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_me_unauthenticated(client):
+    resp = client.get("/api/auth/me")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"authenticated": False}
