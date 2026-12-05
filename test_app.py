@@ -845,3 +845,152 @@ def test_init_db_handles_mysql_error():
         side_effect=mysql.connector.Error("XAMPP offline"),
     ):
         database_setup.init_db()
+
+
+# --- WHITE-BOX AUTH GUARDS, METHOD VALIDATION, CLEANUP & IMAGE EDGE CASES ---
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("POST", "/api/users"),
+        ("PUT", "/api/users/1"),
+        ("DELETE", "/api/users/1"),
+        ("GET", "/api/users/1/news"),
+        ("POST", "/api/news"),
+        ("PUT", "/api/news/1"),
+        ("DELETE", "/api/news/1"),
+    ],
+)
+def test_protected_endpoints_redirect_when_unauthenticated(client, method, path):
+    resp = client.open(path, method=method)
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+@pytest.mark.parametrize(
+    "method,path,expected_status",
+    [
+        ("GET", "/api/auth/login", 405),
+        ("DELETE", "/api/news", 405),
+        ("GET", "/api/users/abc", 404),
+        ("PUT", "/api/news/abc", 404),
+    ],
+)
+def test_http_method_and_path_validation(client, method, path, expected_status):
+    resp = client.open(path, method=method)
+    assert resp.status_code == expected_status
+
+
+def test_load_user_closes_resources_on_query_error():
+    conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("select failed"))
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        with pytest.raises(mysql.connector.Error):
+            app_module.load_user("1")
+
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_handle_users_get_closes_resources_on_error(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("users query err"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.get("/api/users")
+
+    assert resp.status_code == 500
+    assert "users query err" in resp.get_json()["error"]
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_handle_single_user_put_closes_resources_on_error(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("update err"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.put(
+            "/api/users/1",
+            json={"username": "a", "email": "a@b.com", "age": 20, "contact_number": "0"},
+        )
+
+    assert resp.status_code == 500
+    assert "update err" in resp.get_json()["error"]
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_handle_news_get_closes_resources_on_error(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("news query err"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.get("/api/news")
+
+    assert resp.status_code == 500
+    assert "news query err" in resp.get_json()["error"]
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_handle_news_item_closes_resources_on_error(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("news item err"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(user_id=1), route_conn]
+    ):
+        resp = client.delete("/api/news/10")
+
+    assert resp.status_code == 500
+    assert "news item err" in resp.get_json()["error"]
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_get_user_news_closes_resources_on_error(client):
+    login_session(client, user_id=1)
+    route_conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("user news err"))
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        with pytest.raises(mysql.connector.Error):
+            client.get("/api/users/1/news")
+
+    cursor.close.assert_called_once()
+    route_conn.close.assert_called_once()
+
+
+def test_generate_news_image_truncates_body_encodes_url_headers_and_reuses_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module.app, "root_path", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    existing_dir = tmp_path / "static" / "news_images"
+    existing_dir.mkdir(parents=True)
+
+    fake_response = MagicMock()
+    fake_response.__enter__.return_value = fake_response
+    fake_response.__exit__.return_value = False
+    fake_response.read.return_value = b"REUSED_DIR_BYTES"
+    db_conn, _ = make_db_mock()
+
+    title = "AI & Tech: 100%?"
+    long_body = "B" * 80
+
+    with (
+        patch.object(app_module.urllib.request, "urlopen", return_value=fake_response) as mock_open,
+        patch.object(app_module.mysql.connector, "connect", return_value=db_conn),
+    ):
+        app_module.generate_news_image(33, title, long_body)
+
+    req_arg = mock_open.call_args[0][0]
+    expected_encoded = app_module.urllib.parse.quote(f"{title} {'B' * 50}".strip())
+    assert f"/p/{expected_encoded}?" in req_arg.full_url
+    assert "B" * 51 not in req_arg.full_url
+    assert req_arg.get_header("User-agent").startswith("Mozilla/5.0")
+    assert req_arg.get_header("Referer") == "https://pollinations.ai/"
+    assert "image/*" in req_arg.get_header("Accept")
+    assert (existing_dir / "news_33.jpg").read_bytes() == b"REUSED_DIR_BYTES"
+
