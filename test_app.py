@@ -505,3 +505,30 @@ def test_delete_user_mysql_error(client):
 
     assert resp.status_code == 500
     assert "fk error" in resp.get_json()["error"]
+
+
+def test_get_user_news_success(client):
+    login_session(client, user_id=1)
+    expected = [{"news_id": 3, "title": "Hello", "body": "World", "user_id": 4}]
+    route_conn, cursor = make_db_mock(fetchall=expected)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), route_conn]
+    ):
+        resp = client.get("/api/users/4/news")
+
+    assert resp.status_code == 200
+    assert resp.get_json() == expected
+    cursor.execute.assert_called_once_with(
+        "SELECT * FROM news WHERE user_id = %s ORDER BY created_at DESC", (4,)
+    )
+
+
+def test_get_user_news_db_connection_failed(client):
+    login_session(client, user_id=1)
+    with patch.object(
+        app_module, "get_db_connection", side_effect=[make_auth_conn(), None]
+    ):
+        resp = client.get("/api/users/4/news")
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
