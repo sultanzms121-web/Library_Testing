@@ -207,3 +207,43 @@ def test_register_optional_fields_default_none(client):
     insert_args = cursor.execute.call_args_list[1][0][1]
     assert insert_args[3] is None
     assert insert_args[4] is None
+
+
+def test_register_duplicate_user(client):
+    conn, cursor = make_db_mock(fetchone=(1,))
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        resp = client.post(
+            "/api/auth/register",
+            json={"username": "dup", "email": "dup@example.com", "password": "pw"},
+        )
+
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "Username or Email already exists"}
+    conn.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_register_db_connection_failed(client):
+    with patch.object(app_module, "get_db_connection", return_value=None):
+        resp = client.post(
+            "/api/auth/register",
+            json={"username": "a", "email": "a@b.com", "password": "pw"},
+        )
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Database connection failed"}
+
+
+def test_register_mysql_error(client):
+    conn, cursor = make_db_mock(execute_side_effect=mysql.connector.Error("insert error"))
+    with patch.object(app_module, "get_db_connection", return_value=conn):
+        resp = client.post(
+            "/api/auth/register",
+            json={"username": "a", "email": "a@b.com", "password": "pw"},
+        )
+
+    assert resp.status_code == 500
+    assert "insert error" in resp.get_json()["error"]
+    cursor.close.assert_called_once()
+    conn.close.assert_called_once()
