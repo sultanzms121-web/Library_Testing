@@ -714,3 +714,90 @@ def test_news_item_mysql_error(client):
 
     assert resp.status_code == 500
     assert "db err" in resp.get_json()["error"]
+
+
+# --- BACKGROUND IMAGE GENERATION ---
+
+
+def test_generate_news_image_flux_success(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module.app, "root_path", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    fake_response = MagicMock()
+    fake_response.__enter__.return_value = fake_response
+    fake_response.__exit__.return_value = False
+    fake_response.read.return_value = b"JPEG_IMAGE_BYTES"
+
+    db_conn, db_cursor = make_db_mock()
+
+    with (
+        patch.object(app_module.urllib.request, "urlopen", return_value=fake_response) as mock_open,
+        patch.object(app_module.mysql.connector, "connect", return_value=db_conn),
+    ):
+        app_module.generate_news_image(12, "Tech Launch", "A" * 80)
+
+    expected_img = tmp_path / "static" / "news_images" / "news_12.jpg"
+    assert expected_img.read_bytes() == b"JPEG_IMAGE_BYTES"
+    mock_open.assert_called_once()
+    req_arg = mock_open.call_args[0][0]
+    assert "model=flux" in req_arg.full_url
+    assert "seed=12" in req_arg.full_url
+    db_cursor.execute.assert_called_once_with(
+        "UPDATE news SET image_url = %s WHERE news_id = %s",
+        ("/static/news_images/news_12.jpg", 12),
+    )
+    db_conn.commit.assert_called_once()
+    db_cursor.close.assert_called_once()
+    db_conn.close.assert_called_once()
+
+
+def test_generate_news_image_falls_back_to_turbo(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module.app, "root_path", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    fake_response = MagicMock()
+    fake_response.__enter__.return_value = fake_response
+    fake_response.__exit__.return_value = False
+    fake_response.read.return_value = b"TURBO_BYTES"
+
+    db_conn, db_cursor = make_db_mock()
+
+    with (
+        patch.object(
+            app_module.urllib.request,
+            "urlopen",
+            side_effect=[RuntimeError("flux timeout"), fake_response],
+        ) as mock_open,
+        patch.object(app_module.mysql.connector, "connect", return_value=db_conn),
+    ):
+        app_module.generate_news_image(15, "Design", "Short body")
+
+    assert mock_open.call_count == 2
+    assert "model=flux" in mock_open.call_args_list[0][0][0].full_url
+    assert "model=turbo" in mock_open.call_args_list[1][0][0].full_url
+    assert (tmp_path / "static" / "news_images" / "news_15.jpg").read_bytes() == b"TURBO_BYTES"
+    log_text = (tmp_path / "debug_log.txt").read_text()
+    assert "[15] ERROR with flux: flux timeout" in log_text
+    db_conn.commit.assert_called_once()
+    db_cursor.close.assert_called_once()
+    db_conn.close.assert_called_once()
+
+
+def test_generate_news_image_all_models_fail(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module.app, "root_path", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    with (
+        patch.object(
+            app_module.urllib.request,
+            "urlopen",
+            side_effect=[RuntimeError("flux down"), RuntimeError("turbo down")],
+        ),
+        patch.object(app_module.mysql.connector, "connect") as mock_connect,
+    ):
+        app_module.generate_news_image(20, "Fail Case", "Body")
+
+    mock_connect.assert_not_called()
+    log_text = (tmp_path / "debug_log.txt").read_text()
+    assert "[20] ERROR with flux: flux down" in log_text
+    assert "[20] ERROR with turbo: turbo down" in log_text
