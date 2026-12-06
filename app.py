@@ -9,7 +9,7 @@ import time
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder='.')
 app.secret_key = '1234'  
 
 # --- CONFIGURATION ---
@@ -99,7 +99,9 @@ def generate_news_image(news_id, title, body):
             print(f"[{news_id}] Image saved to: {file_path}")
             
             # 4. Update Database
-            conn = mysql.connector.connect(**DB_CONFIG)
+            conn = get_db_connection()
+            if not conn:
+                raise RuntimeError("Database connection failed")
             cursor = conn.cursor()
             db_image_path = f"/static/news_images/{filename}"
             cursor.execute("UPDATE news SET image_url = %s WHERE news_id = %s", (db_image_path, news_id))
@@ -133,6 +135,14 @@ def login_page():
 
 # --- AUTH API ---
 
+def _normalize_age(value):
+    """Convert empty string age values from HTML forms to None and digit strings to int."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return value
+
 @app.route('/api/auth/register', methods=['POST'])
 def register():
     data = request.json
@@ -147,7 +157,7 @@ def register():
 
         hashed_password = generate_password_hash(data['password'])
         query = "INSERT INTO users (username, email, password_hash, age, contact_number) VALUES (%s, %s, %s, %s, %s)"
-        cursor.execute(query, (data['username'], data['email'], hashed_password, data.get('age'), data.get('contact_number')))
+        cursor.execute(query, (data['username'], data['email'], hashed_password, _normalize_age(data.get('age')), data.get('contact_number')))
         conn.commit()
         
         user_id = cursor.lastrowid
@@ -220,7 +230,7 @@ def handle_users():
             # Ideally, we should deprecate this for creation or update it.
             # For now, I'll leave it but it won't set a password.
             query = "INSERT INTO users (username, email, age, contact_number) VALUES (%s, %s, %s, %s)"
-            cursor.execute(query, (data['username'], data['email'], data['age'], data['contact_number']))
+            cursor.execute(query, (data['username'], data['email'], _normalize_age(data['age']), data['contact_number']))
             conn.commit()
             return jsonify({'message': 'User created', 'id': cursor.lastrowid}), 201
            
@@ -246,7 +256,7 @@ def handle_single_user(user_id):
         if request.method == 'PUT':
             data = request.json
             query = "UPDATE users SET username=%s, email=%s, age=%s, contact_number=%s WHERE user_id=%s"
-            cursor.execute(query, (data['username'], data['email'], data['age'], data['contact_number'], user_id))
+            cursor.execute(query, (data['username'], data['email'], _normalize_age(data['age']), data['contact_number'], user_id))
             conn.commit()
             return jsonify({'message': 'User updated'})
 
