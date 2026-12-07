@@ -1,18 +1,3 @@
-"""User Acceptance Testing (UAT) Suite for NAUU News Portal.
-
-Author: Syed Sultan Mortuza
-
-Validates business requirements and end-user acceptance criteria (Given-When-Then)
-across the NAUU News Portal user stories:
-    - US-01: Visitor Access & Authentication Gate
-    - US-02: Reader Onboarding, Sign-In, Account Switching & Sign-Out
-    - US-03: News Story Publishing, Reading & Feed Discovery
-    - US-04: Author Story Editing, Deletion & Ownership Protection
-    - US-05: Profile Management, Community Directory & Account Deletion Cascade
-    - US-06: Automated AI News Image Generation & Graceful Degradation
-    - US-07: Portal UI Delivery & Database Outage Resilience
-"""
-
 import os
 import re
 import sqlite3
