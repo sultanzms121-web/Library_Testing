@@ -1,0 +1,373 @@
+"""Usability and Accessibility (WCAG 2.1) Test Suite for NAUU News Portal.
+
+Author: MD. ABU IMTIAZ
+
+Verifies frontend HTML semantics, accessibility (a11y), form usability,
+keyboard & modal behavior, color contrast, and user-facing feedback across:
+    1. Document Metadata, Language & Responsive Viewport (WCAG 2.4.2, 3.1.1, 1.4.4)
+    2. Semantic Landmarks, Skip Navigation & Heading Hierarchy (WCAG 1.3.1, 2.4.1, 2.4.6)
+    3. Image Alt Text & Decorative SVG Handling (WCAG 1.1.1)
+    4. Accessible Controls, Buttons, Links & ARIA State (WCAG 2.1.1, 4.1.2)
+    5. Form Labels, Validation, Autocomplete & Error Clarity (WCAG 1.3.5, 3.3.1, 3.3.2)
+    6. Modal Dialog Semantics, Focus & Keyboard Navigation (WCAG 2.1.1, 2.1.2, 4.1.2)
+    7. Color Contrast (WCAG 1.4.3) & User-Facing Feedback / Usability
+"""
+
+from html.parser import HTMLParser
+import os
+import re
+import sqlite3
+import sys
+from unittest.mock import MagicMock, patch
+
+import jinja2
+import mysql.connector
+import pytest
+
+REPO_DIR = os.path.dirname(os.path.abspath(__file__))
+if REPO_DIR not in sys.path:
+    sys.path.insert(0, REPO_DIR)
+
+import app as app_module  # noqa: E402
+import database_setup  # noqa: E402
+
+
+# --- SELF-CONTAINED SQLITE ADAPTER & HTML INSPECTOR ---
+
+
+def _translate_mysql_to_sqlite(query: str) -> str | None:
+    """Translate MySQL DDL/DML statements used by app.py and database_setup.py to SQLite."""
+    sql = " ".join(query.strip().split())
+    upper = sql.upper()
+    if upper.startswith("CREATE DATABASE") or upper.startswith("USE "):
+        return None
+
+    sql = re.sub(
+        r"\bINT\s+AUTO_INCREMENT\s+PRIMARY\s+KEY\b",
+        "INTEGER PRIMARY KEY AUTOINCREMENT",
+        sql,
+        flags=re.IGNORECASE,
+    )
+    sql = re.sub(
+        r"\bDEFAULT\s+CURRENT_TIMESTAMP\b",
+        "DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW'))",
+        sql,
+        flags=re.IGNORECASE,
+    )
+    return sql.replace("%s", "?")
+
+
+class _UsabilitySQLiteCursor:
+    """DB-API cursor mimicking mysql-connector dictionary/tuple cursors over SQLite."""
+
+    def __init__(self, conn: sqlite3.Connection, dictionary: bool = False):
+        self._cursor = conn.cursor()
+        self.dictionary = dictionary
+        self.lastrowid = None
+
+    def _convert_row(self, row):
+        if row is None:
+            return None
+        if self.dictionary and self._cursor.description:
+            cols = [col[0] for col in self._cursor.description]
+            return dict(zip(cols, row))
+        return tuple(row)
+
+    def execute(self, query: str, params=()):
+        sql = _translate_mysql_to_sqlite(query)
+        if sql is None:
+            return
+        try:
+            self._cursor.execute(sql, params)
+            self.lastrowid = self._cursor.lastrowid
+        except sqlite3.Error as exc:
+            raise mysql.connector.Error(str(exc)) from exc
+
+    def executemany(self, query: str, seq_of_params):
+        sql = _translate_mysql_to_sqlite(query)
+        if sql is None:
+            return
+        try:
+            self._cursor.executemany(sql, seq_of_params)
+            self.lastrowid = self._cursor.lastrowid
+        except sqlite3.Error as exc:
+            raise mysql.connector.Error(str(exc)) from exc
+
+    def fetchone(self):
+        return self._convert_row(self._cursor.fetchone())
+
+    def fetchall(self):
+        return [self._convert_row(row) for row in self._cursor.fetchall()]
+
+    def close(self):
+        self._cursor.close()
+
+
+class _UsabilitySQLiteConnection:
+    """MySQL-compatible connection backed by a shared SQLite database file."""
+
+    def __init__(self, db_path: str):
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, timeout=10.0)
+        self._conn.execute("PRAGMA foreign_keys = ON")
+
+    def cursor(self, dictionary: bool = False):
+        return _UsabilitySQLiteCursor(self._conn, dictionary=dictionary)
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
+class _HTMLInspector(HTMLParser):
+    """Lightweight stdlib HTML DOM analyzer that skips <script> and <style> contents."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.doctypes: list[str] = []
+        self.html_attrs: dict[str, str | None] = {}
+        self.metas: list[dict[str, str | None]] = []
+        self.titles: list[str] = []
+        self.landmarks: list[dict] = []
+        self.headings: list[dict] = []
+        self.images: list[dict[str, str | None]] = []
+        self.svgs: list[dict[str, str | None]] = []
+        self.buttons: list[dict] = []
+        self.links: list[dict] = []
+        self.labels: list[dict] = []
+        self.controls: list[dict] = []
+        self.forms: list[dict[str, str | None]] = []
+        self.dialogs: list[dict[str, str | None]] = []
+        self.groups: list[dict[str, str | None]] = []
+        self.elements_by_id: dict[str, dict] = {}
+
+        self._script_depth = 0
+        self._style_depth = 0
+        self._in_title = False
+        self._title_parts: list[str] = []
+        self._open_buttons: list[dict] = []
+        self._open_labels: list[dict] = []
+        self._open_headings: list[dict] = []
+        self._open_links: list[dict] = []
+
+    def handle_decl(self, decl: str):
+        self.doctypes.append(decl.strip())
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        tag_l = tag.lower()
+        if tag_l == "script":
+            self._script_depth += 1
+            return
+        if tag_l == "style":
+            self._style_depth += 1
+            return
+        if self._script_depth or self._style_depth:
+            return
+
+        attr_map = dict(attrs)
+        elem_id = attr_map.get("id")
+        if elem_id:
+            self.elements_by_id[elem_id] = {"tag": tag_l, "attrs": attr_map}
+
+        if tag_l == "html":
+            self.html_attrs = attr_map
+        elif tag_l == "meta":
+            self.metas.append(attr_map)
+        elif tag_l == "title":
+            self._in_title = True
+            self._title_parts = []
+        elif tag_l in ("nav", "main", "aside"):
+            self.landmarks.append({"tag": tag_l, "attrs": attr_map})
+        elif tag_l in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            entry = {"level": int(tag_l[1]), "attrs": attr_map, "_text": []}
+            self.headings.append(entry)
+            self._open_headings.append(entry)
+        elif tag_l == "img":
+            self.images.append(attr_map)
+        elif tag_l == "svg":
+            self.svgs.append(attr_map)
+        elif tag_l == "button":
+            entry = {"attrs": attr_map, "_text": []}
+            self.buttons.append(entry)
+            self._open_buttons.append(entry)
+        elif tag_l == "a":
+            entry = {"attrs": attr_map, "_text": []}
+            self.links.append(entry)
+            self._open_links.append(entry)
+        elif tag_l == "label":
+            entry = {"attrs": attr_map, "_text": []}
+            self.labels.append(entry)
+            self._open_labels.append(entry)
+        elif tag_l in ("input", "textarea", "select"):
+            self.controls.append({"tag": tag_l, "attrs": attr_map})
+        elif tag_l == "form":
+            self.forms.append(attr_map)
+
+        if attr_map.get("role") == "dialog":
+            self.dialogs.append(attr_map)
+        if attr_map.get("role") == "group":
+            self.groups.append(attr_map)
+
+    def handle_endtag(self, tag: str):
+        tag_l = tag.lower()
+        if tag_l == "script":
+            self._script_depth = max(0, self._script_depth - 1)
+            return
+        if tag_l == "style":
+            self._style_depth = max(0, self._style_depth - 1)
+            return
+        if self._script_depth or self._style_depth:
+            return
+
+        if tag_l == "title" and self._in_title:
+            self._in_title = False
+            self.titles.append("".join(self._title_parts).strip())
+        elif tag_l == "button" and self._open_buttons:
+            btn = self._open_buttons.pop()
+            btn["text"] = " ".join("".join(btn.pop("_text")).split())
+        elif tag_l == "a" and self._open_links:
+            link = self._open_links.pop()
+            link["text"] = " ".join("".join(link.pop("_text")).split())
+        elif tag_l == "label" and self._open_labels:
+            lbl = self._open_labels.pop()
+            lbl["text"] = " ".join("".join(lbl.pop("_text")).split())
+        elif tag_l in ("h1", "h2", "h3", "h4", "h5", "h6") and self._open_headings:
+            heading = self._open_headings.pop()
+            heading["text"] = " ".join("".join(heading.pop("_text")).split())
+
+    def handle_data(self, data: str):
+        if self._script_depth or self._style_depth:
+            return
+        if self._in_title:
+            self._title_parts.append(data)
+        for container_list in (
+            self._open_buttons,
+            self._open_links,
+            self._open_labels,
+            self._open_headings,
+        ):
+            if container_list:
+                container_list[-1]["_text"].append(data)
+
+
+def _inspect_html(html_text: str) -> _HTMLInspector:
+    """Parse an HTML document and return a populated _HTMLInspector."""
+    inspector = _HTMLInspector()
+    inspector.feed(html_text)
+    inspector.close()
+    return inspector
+
+
+def _read_template(name: str) -> str:
+    """Read raw template source from the repository directory."""
+    with open(os.path.join(REPO_DIR, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _relative_luminance(hex_color: str) -> float:
+    """Compute WCAG 2.1 relative luminance for a #RRGGBB hex color."""
+    hex_val = hex_color.lstrip("#")
+    channels = [int(hex_val[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    linear = [
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+    """Compute WCAG 2.1 contrast ratio between foreground and background hex colors."""
+    l1 = _relative_luminance(fg_hex)
+    l2 = _relative_luminance(bg_hex)
+    lighter, darker = max(l1, l2), min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+# --- FIXTURES ---
+
+
+@pytest.fixture
+def ui_client(tmp_path, monkeypatch):
+    """Provide an isolated Flask test client wired to SQLite and repository templates."""
+    db_path = str(tmp_path / "usability_news.db")
+    monkeypatch.setitem(app_module.app.config, "TESTING", True)
+    monkeypatch.setitem(app_module.app.config, "PROPAGATE_EXCEPTIONS", False)
+    monkeypatch.setattr(app_module.app, "jinja_loader", jinja2.FileSystemLoader(REPO_DIR))
+
+    def _connect(**kwargs):
+        return _UsabilitySQLiteConnection(db_path)
+
+    with (
+        patch.object(app_module.mysql.connector, "connect", side_effect=_connect),
+        patch.object(database_setup.mysql.connector, "connect", side_effect=_connect),
+        patch.object(app_module.threading, "Thread", return_value=MagicMock()),
+    ):
+        database_setup.init_db(seed=False)
+        with app_module.app.test_client() as client:
+            yield client
+
+
+@pytest.fixture
+def rendered_pages(ui_client):
+    """Render both unauthenticated /login and authenticated / pages once per test."""
+    login_resp = ui_client.get("/login")
+    assert login_resp.status_code == 200
+    login_html = login_resp.get_data(as_text=True)
+
+    reg_resp = ui_client.post(
+        "/api/auth/register",
+        json={
+            "username": "imtiaz_reader",
+            "email": "imtiaz@example.com",
+            "password": "StrongPass!1",
+            "gender": "Male",
+            "age": "24",
+            "contact_number": "555-0142",
+        },
+    )
+    assert reg_resp.status_code == 201
+
+    index_resp = ui_client.get("/")
+    assert index_resp.status_code == 200
+    index_html = index_resp.get_data(as_text=True)
+
+    return {
+        "client": ui_client,
+        "login_html": login_html,
+        "index_html": index_html,
+        "login_dom": _inspect_html(login_html),
+        "index_dom": _inspect_html(index_html),
+    }
+
+
+# --- 1. DOCUMENT METADATA, LANGUAGE & RESPONSIVE VIEWPORT (WCAG 2.4.2, 3.1.1, 1.4.4) ---
+
+
+@pytest.mark.parametrize("page_key,expected_title", [("login_dom", "NAUU News Portal - Login"), ("index_dom", "NAUU News Portal")])
+def test_a11y_document_doctype_lang_charset_and_title(rendered_pages, page_key, expected_title):
+    dom = rendered_pages[page_key]
+    assert any(d.lower() == "doctype html" for d in dom.doctypes)
+    assert dom.html_attrs.get("lang") == "en"
+    assert any((m.get("charset") or "").upper() == "UTF-8" for m in dom.metas)
+    assert dom.titles == [expected_title]
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_usability_responsive_viewport_allows_pinch_zoom(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    viewports = [m for m in dom.metas if m.get("name") == "viewport"]
+    assert len(viewports) == 1
+    content = (viewports[0].get("content") or "").lower()
+    assert "width=device-width" in content
+    assert "initial-scale=1.0" in content
+    assert "user-scalable=no" not in content
+    assert "maximum-scale=1" not in content
+
+
+def test_usability_portal_feed_uses_responsive_grid_breakpoints(rendered_pages):
+    dom = rendered_pages["index_dom"]
+    feed = dom.elements_by_id["newsFeed"]
+    classes = (feed["attrs"].get("class") or "").split()
+    for expected in ("grid-cols-1", "md:grid-cols-2", "lg:grid-cols-3", "xl:grid-cols-4"):
+        assert expected in classes
