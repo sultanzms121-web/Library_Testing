@@ -371,3 +371,51 @@ def test_usability_portal_feed_uses_responsive_grid_breakpoints(rendered_pages):
     classes = (feed["attrs"].get("class") or "").split()
     for expected in ("grid-cols-1", "md:grid-cols-2", "lg:grid-cols-3", "xl:grid-cols-4"):
         assert expected in classes
+
+
+# --- 2. SEMANTIC LANDMARKS, SKIP NAVIGATION & HEADING HIERARCHY (WCAG 1.3.1, 2.4.1, 2.4.6) ---
+
+
+def test_a11y_login_page_has_main_landmark_and_single_h1(rendered_pages):
+    dom = rendered_pages["login_dom"]
+    assert [lm["tag"] for lm in dom.landmarks].count("main") == 1
+    h1_headings = [h for h in dom.headings if h["level"] == 1]
+    assert len(h1_headings) == 1
+    assert "NAUU" in h1_headings[0]["text"]
+
+
+def test_a11y_portal_has_labeled_landmarks_and_skip_to_main_link(rendered_pages):
+    dom = rendered_pages["index_dom"]
+    tags = [lm["tag"] for lm in dom.landmarks]
+    assert tags.count("nav") == 1
+    assert tags.count("aside") == 1
+    assert tags.count("main") == 1
+
+    nav = next(lm for lm in dom.landmarks if lm["tag"] == "nav")
+    aside = next(lm for lm in dom.landmarks if lm["tag"] == "aside")
+    main = next(lm for lm in dom.landmarks if lm["tag"] == "main")
+    assert nav["attrs"].get("aria-label")
+    assert aside["attrs"].get("aria-label")
+    assert main["attrs"].get("id") == "mainContent"
+
+    skip_links = [link for link in dom.links if link["attrs"].get("href") == "#mainContent"]
+    assert len(skip_links) == 1
+    assert "skip" in skip_links[0]["text"].lower()
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_a11y_heading_hierarchy_never_skips_levels(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    levels = [h["level"] for h in dom.headings]
+    assert levels[0] == 1
+    assert levels.count(1) == 1
+    for prev_level, curr_level in zip(levels, levels[1:]):
+        assert curr_level - prev_level <= 1, f"Skipped heading level from h{prev_level} to h{curr_level}"
+
+
+def test_a11y_dynamic_js_card_headings_respect_hierarchy():
+    index_src = _read_template("index.html")
+    # Under <h2>Community</h2>, dynamic user cards must use <h3> rather than skipping to <h4>.
+    assert '<h3 class="text-sm font-medium text-gray-200' in index_src
+    # Under <h3>My Stories</h3>, dynamic user stories must use <h4> rather than skipping to <h5>.
+    assert '<h4 class="font-bold text-sm text-gray-200' in index_src
