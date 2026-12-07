@@ -419,3 +419,32 @@ def test_a11y_dynamic_js_card_headings_respect_hierarchy():
     assert '<h3 class="text-sm font-medium text-gray-200' in index_src
     # Under <h3>My Stories</h3>, dynamic user stories must use <h4> rather than skipping to <h5>.
     assert '<h4 class="font-bold text-sm text-gray-200' in index_src
+
+
+# --- 3. IMAGE ALT TEXT & DECORATIVE SVG HANDLING (WCAG 1.1.1) ---
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_a11y_all_static_images_have_non_empty_alt_attributes(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    assert dom.images, "Expected rendered template to include <img> elements"
+    for img in dom.images:
+        alt = img.get("alt")
+        assert alt is not None and alt.strip() != "", f"Missing alt attribute on <img>: {img}"
+
+
+def test_a11y_dynamic_template_images_include_alt_attributes():
+    index_src = _read_template("index.html")
+    # Every dynamic <img tag generated inside JS template literals must specify alt=.
+    dynamic_imgs = re.findall(r"<img\b[^>]*\$\{[^>]*>", index_src)
+    assert len(dynamic_imgs) >= 6
+    for tag in dynamic_imgs:
+        assert "alt=" in tag, f"Dynamic <img> template missing alt attribute: {tag}"
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_a11y_decorative_svgs_are_hidden_from_screen_readers(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    assert dom.svgs, "Expected rendered template to include <svg> icons"
+    for svg in dom.svgs:
+        assert svg.get("aria-hidden") == "true", f"Decorative <svg> missing aria-hidden='true': {svg}"
