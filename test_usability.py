@@ -502,3 +502,93 @@ def test_a11y_sidebar_toggle_exposes_aria_controls_and_expanded_state(rendered_p
     index_src = _read_template("index.html")
     assert "toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false')" in index_src
     assert "toggleBtn.setAttribute('aria-expanded', 'false')" in index_src
+
+
+# --- 5. FORM LABELS, VALIDATION, AUTOCOMPLETE & ERROR CLARITY (WCAG 1.3.5, 3.3.1, 3.3.2) ---
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_a11y_all_visible_form_controls_have_valid_labels(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    for_targets: set[str] = set()
+    for lbl in dom.labels:
+        target_id = lbl["attrs"].get("for")
+        assert target_id, f"<label> missing 'for' attribute: {lbl}"
+        assert target_id in dom.elements_by_id, f"<label for='{target_id}'> points to missing element"
+        assert lbl.get("text", "").strip() != "", f"<label for='{target_id}'> has empty text"
+        for_targets.add(target_id)
+
+    for ctrl in dom.controls:
+        attrs = ctrl["attrs"]
+        if (attrs.get("type") or "").lower() == "hidden":
+            continue
+        ctrl_id = attrs.get("id")
+        has_label = bool(ctrl_id and ctrl_id in for_targets)
+        has_aria_label = bool((attrs.get("aria-label") or "").strip())
+        assert has_label or has_aria_label, f"Visible form control lacks label or aria-label: {ctrl}"
+
+
+def test_usability_form_input_types_validation_and_autocomplete(rendered_pages):
+    login_dom = rendered_pages["login_dom"]
+    index_dom = rendered_pages["index_dom"]
+
+    # Login & Registration input types, required constraints, and autocomplete tokens
+    assert login_dom.elements_by_id["loginUsername"]["attrs"].get("autocomplete") == "username"
+    assert "required" in login_dom.elements_by_id["loginUsername"]["attrs"]
+    assert login_dom.elements_by_id["loginPassword"]["attrs"].get("type") == "password"
+    assert login_dom.elements_by_id["loginPassword"]["attrs"].get("autocomplete") == "current-password"
+    assert "required" in login_dom.elements_by_id["loginPassword"]["attrs"]
+
+    assert login_dom.elements_by_id["regEmail"]["attrs"].get("type") == "email"
+    assert login_dom.elements_by_id["regEmail"]["attrs"].get("autocomplete") == "email"
+    assert "required" in login_dom.elements_by_id["regEmail"]["attrs"]
+    assert login_dom.elements_by_id["regPassword"]["attrs"].get("autocomplete") == "new-password"
+    assert login_dom.elements_by_id["regContact"]["attrs"].get("autocomplete") == "tel"
+    assert login_dom.elements_by_id["regAge"]["attrs"].get("type") == "number"
+    assert "required" not in login_dom.elements_by_id["regAge"]["attrs"]
+    assert login_dom.elements_by_id["regAge"]["attrs"].get("min") == "1"
+
+    # Portal search, profile, and story forms
+    assert index_dom.elements_by_id["searchInput"]["attrs"].get("type") == "search"
+    assert "required" in index_dom.elements_by_id["modalUsername"]["attrs"]
+    assert "required" in index_dom.elements_by_id["modalEmail"]["attrs"]
+    assert index_dom.elements_by_id["modalEmail"]["attrs"].get("type") == "email"
+    assert index_dom.elements_by_id["modalAge"]["attrs"].get("type") == "number"
+    assert "required" not in index_dom.elements_by_id["modalAge"]["attrs"]
+    assert "required" in index_dom.elements_by_id["newsTitle"]["attrs"]
+    assert "required" in index_dom.elements_by_id["newsBody"]["attrs"]
+    assert "required" in index_dom.elements_by_id["switchPasswordInput"]["attrs"]
+
+
+def test_usability_api_error_messages_are_clear_and_actionable(ui_client):
+    client = ui_client
+    assert client.post(
+        "/api/auth/register",
+        json={"username": "u1", "email": "u1@example.com", "password": "Pass!1"},
+    ).status_code == 201
+
+    # Duplicate account
+    dup = client.post(
+        "/api/auth/register",
+        json={"username": "u1", "email": "u1@example.com", "password": "Pass!2"},
+    )
+    assert dup.status_code == 400
+    assert dup.get_json()["error"] == "Username or Email already exists"
+
+    # Invalid login
+    assert client.post("/api/auth/logout").status_code == 200
+    bad_login = client.post(
+        "/api/auth/login",
+        json={"username": "u1", "password": "WrongPassword"},
+    )
+    assert bad_login.status_code == 401
+    assert bad_login.get_json()["error"] == "Invalid username or password"
+
+    # Nonexistent story & unauthorized action
+    assert client.post(
+        "/api/auth/register",
+        json={"username": "u2", "email": "u2@example.com", "password": "Pass!2"},
+    ).status_code == 201
+    missing = client.put("/api/news/9999", json={"title": "T", "body": "B"})
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == "News not found"
