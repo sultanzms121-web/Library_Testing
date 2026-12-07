@@ -448,3 +448,57 @@ def test_a11y_decorative_svgs_are_hidden_from_screen_readers(rendered_pages, pag
     assert dom.svgs, "Expected rendered template to include <svg> icons"
     for svg in dom.svgs:
         assert svg.get("aria-hidden") == "true", f"Decorative <svg> missing aria-hidden='true': {svg}"
+
+
+# --- 4. ACCESSIBLE CONTROLS, BUTTONS, LINKS & ARIA STATE (WCAG 2.1.1, 4.1.2) ---
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_a11y_all_buttons_have_accessible_names_and_explicit_types(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    assert dom.buttons
+    for btn in dom.buttons:
+        attrs = btn["attrs"]
+        btn_type = attrs.get("type")
+        assert btn_type in ("button", "submit", "reset"), f"Button missing explicit type: {btn}"
+        accessible_name = (attrs.get("aria-label") or btn.get("text") or "").strip()
+        assert accessible_name != "", f"Icon or empty button lacks aria-label/text: {btn}"
+
+
+def test_a11y_dynamic_story_action_buttons_have_types_and_labels():
+    index_src = _read_template("index.html")
+    assert 'type="button" aria-label="Edit story"' in index_src
+    assert 'type="button" aria-label="Delete story"' in index_src
+
+
+@pytest.mark.parametrize("page_key", ["login_dom", "index_dom"])
+def test_usability_no_dead_placeholder_or_javascript_links(rendered_pages, page_key):
+    dom = rendered_pages[page_key]
+    for link in dom.links:
+        href = (link["attrs"].get("href") or "").strip().lower()
+        assert href not in ("", "#"), f"Dead anchor href found (use <button type='button'>): {link}"
+        assert not href.startswith("javascript:"), f"javascript: href found: {link}"
+
+
+def test_a11y_category_filters_expose_group_and_aria_pressed_state(rendered_pages):
+    dom = rendered_pages["index_dom"]
+    assert any(g.get("aria-label") == "Filter stories by category" for g in dom.groups)
+
+    assert dom.elements_by_id["btn-All"]["attrs"].get("aria-pressed") == "true"
+    assert dom.elements_by_id["btn-Tech"]["attrs"].get("aria-pressed") == "false"
+    assert dom.elements_by_id["btn-Design"]["attrs"].get("aria-pressed") == "false"
+
+    index_src = _read_template("index.html")
+    assert "btn.setAttribute('aria-pressed', f === filter ? 'true' : 'false');" in index_src
+
+
+def test_a11y_sidebar_toggle_exposes_aria_controls_and_expanded_state(rendered_pages):
+    dom = rendered_pages["index_dom"]
+    tray_btn = dom.elements_by_id["toggleTrayBtn"]["attrs"]
+    assert tray_btn.get("aria-controls") == "userSidebar"
+    assert tray_btn.get("aria-expanded") == "false"
+    assert tray_btn.get("aria-label")
+
+    index_src = _read_template("index.html")
+    assert "toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false')" in index_src
+    assert "toggleBtn.setAttribute('aria-expanded', 'false')" in index_src
