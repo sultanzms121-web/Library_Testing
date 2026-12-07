@@ -259,13 +259,17 @@
 </head>
 
 <body class="h-screen flex flex-col overflow-hidden selection:bg-accent-primary selection:text-white">
+    <a href="#mainContent"
+        class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-accent-primary focus:text-white focus:px-4 focus:py-2 focus:rounded-lg">Skip
+        to main content</a>
 
-    <nav
+    <nav aria-label="Primary navigation"
         class="h-16 border-b border-white/5 bg-dark-bg/60 backdrop-blur-md flex items-center justify-between px-6 z-50 relative glass animate-slideDown">
         <div class="flex items-center gap-4">
-            <button onclick="toggleUserTray()" id="toggleTrayBtn"
+            <button type="button" onclick="toggleUserTray()" id="toggleTrayBtn"
+                aria-label="Toggle community sidebar" aria-controls="userSidebar" aria-expanded="false"
                 class="p-2 rounded-lg hover:bg-white/10 text-gray-400 hover:text-white transition-all duration-300 hover:scale-110 active:scale-95">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16">
                     </path>
                 </svg>
@@ -279,9 +283,10 @@
         </div>
         <div class="flex items-center gap-4">
             <div class="relative group">
-                <input type="text" id="searchInput" placeholder="Search stories..."
+                <input type="search" id="searchInput" placeholder="Search stories..." aria-label="Search stories"
                     class="glass-input text-sm rounded-full px-4 py-2 w-64 focus:w-80 transition-all duration-500 ease-out focus:border-accent-primary focus:outline-none text-gray-300 placeholder-gray-500">
-                <svg class="w-4 h-4 absolute right-3 top-3 text-gray-500 group-focus-within:text-accent-primary transition-colors"
+                <svg aria-hidden="true"
+                    class="w-4 h-4 absolute right-3 top-3 text-gray-500 group-focus-within:text-accent-primary transition-colors"
                     fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                         d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
@@ -294,11 +299,11 @@
                 </div>
                 <span class="text-sm text-gray-300 hidden md:inline">Hi, <span class="font-bold text-white">{{
                         current_user.username }}</span></span>
-                <button onclick="openUserModal({{ current_user.id }})"
+                <button type="button" onclick="openUserModal({{ current_user.id }})"
                     class="ml-2 bg-white/5 hover:bg-white/10 hover:shadow-lg hover:shadow-accent-primary/20 text-white px-4 py-2 rounded-full text-sm font-bold transition-all duration-300 border border-white/5 hover:-translate-y-0.5">Profile</button>
-                <button onclick="logout()"
+                <button type="button" onclick="logout()" aria-label="Sign out" title="Sign out"
                     class="text-gray-400 hover:text-red-400 p-2 transition-all hover:rotate-90 duration-300">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1">
                         </path>
@@ -310,13 +315,13 @@
     </nav>
 
     <div class="flex flex-1 overflow-hidden relative">
-        <aside id="userSidebar"
+        <aside id="userSidebar" aria-label="Community members"
             class="w-80 glass border-r border-white/5 flex flex-col absolute inset-y-0 left-0 z-40 transform -translate-x-full shadow-2xl backdrop-blur-xl">
             <div class="p-6 border-b border-white/5 flex justify-between items-center bg-white/5">
                 <h2 class="font-bold text-gray-300 uppercase text-xs tracking-wider">Community</h2>
-                <button onclick="toggleUserTray()"
+                <button type="button" onclick="toggleUserTray()" aria-label="Close community sidebar"
                     class="text-gray-500 hover:text-white transition-transform hover:rotate-90 duration-300">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12">
                         </path>
                     </svg>
@@ -325,22 +330,24 @@
             <div class="flex-1 overflow-y-auto p-4 space-y-2" id="userList"></div>
         </aside>
 
-        <main class="flex-1 overflow-y-auto p-8 relative scroll-smooth">
+        <main id="mainContent" class="flex-1 overflow-y-auto p-8 relative scroll-smooth">
             <div class="max-w-7xl mx-auto">
                 <div class="mb-8 animate-entry">
                     <div id="storiesReel" class="story-container"></div>
                 </div>
 
-                <div class="flex gap-2 mb-8 overflow-x-auto pb-2 animate-entry" style="animation-delay: 0.1s;">
-                    <button onclick="setFilter('All')" id="btn-All"
+                <div role="group" aria-label="Filter stories by category"
+                    class="flex gap-2 mb-8 overflow-x-auto pb-2 animate-entry" style="animation-delay: 0.1s;">
+                    <button type="button" onclick="setFilter('All')" id="btn-All" aria-pressed="true"
                         class="px-4 py-1.5 rounded-full bg-accent-primary/20 text-accent-primary text-xs font-bold border border-accent-primary/20 transition-all duration-300 active:scale-95 backdrop-blur-md shadow-lg shadow-accent-primary/10">All</button>
-                    <button onclick="setFilter('Tech')" id="btn-Tech"
+                    <button type="button" onclick="setFilter('Tech')" id="btn-Tech" aria-pressed="false"
                         class="px-4 py-1.5 rounded-full glass text-gray-400 text-xs font-bold border border-white/10 hover:bg-white/10 hover:text-white transition-all duration-300 active:scale-95">Tech</button>
-                    <button onclick="setFilter('Design')" id="btn-Design"
+                    <button type="button" onclick="setFilter('Design')" id="btn-Design" aria-pressed="false"
                         class="px-4 py-1.5 rounded-full glass text-gray-400 text-xs font-bold border border-white/10 hover:bg-white/10 hover:text-white transition-all duration-300 active:scale-95">Design</button>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" id="newsFeed"></div>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" id="newsFeed"
+                    aria-live="polite"></div>
             </div>
         </main>
     </div>
@@ -605,7 +612,7 @@
                     </div>
                     <div class="overflow-hidden flex-1">
                         <div class="flex justify-between items-center">
-                            <h4 class="text-sm font-medium text-gray-200 truncate group-hover:text-white transition-colors">${u.username}</h4>
+                            <h3 class="text-sm font-medium text-gray-200 truncate group-hover:text-white transition-colors">${u.username}</h3>
                             ${isMe ? '<span class="text-[10px] bg-accent-primary text-white font-bold px-1.5 py-0.5 rounded shadow-sm">You</span>' : ''}
                         </div>
                         <p class="text-xs text-gray-500 truncate">Member</p>
@@ -706,7 +713,7 @@
                     </div>
                     <div class="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-80"></div>
                     <div class="absolute top-3 left-3 w-8 h-8 rounded-full border-2 border-accent-primary bg-gray-900 overflow-hidden z-10 shadow-md">
-                        <img src="${getAvatarUrl(seed, gender)}" class="w-full h-full object-cover">
+                        <img src="${getAvatarUrl(seed, gender)}" alt="${seed} avatar" class="w-full h-full object-cover">
                     </div>
                     <p class="absolute bottom-3 left-3 right-3 text-white text-xs font-bold leading-tight line-clamp-2 drop-shadow-md group-hover:text-accent-primary transition-colors">${n.title}</p>
                 </div>
@@ -753,7 +760,7 @@
                         <p class="text-gray-400 text-sm mb-4 line-clamp-3 flex-1 transition-colors group-hover:text-gray-300">${n.body}</p>
                         <div class="flex items-center gap-2 pt-4 border-t border-white/5">
                             <div class="w-5 h-5 rounded-full overflow-hidden">
-                                <img src="${getAvatarUrl(seed, gender)}" class="w-full h-full object-cover">
+                                <img src="${getAvatarUrl(seed, gender)}" alt="${seed} avatar" class="w-full h-full object-cover">
                             </div>
                             <span class="text-xs text-gray-500 font-medium">${new Date(n.created_at).toLocaleDateString()}</span>
                         </div>
@@ -766,6 +773,7 @@
             currentFilter = filter;
             ['All', 'Tech', 'Design'].forEach(f => {
                 const btn = document.getElementById(`btn-${f}`);
+                btn.setAttribute('aria-pressed', f === filter ? 'true' : 'false');
                 if (f === filter) btn.className = "px-4 py-1.5 rounded-full bg-accent-primary/20 text-accent-primary text-xs font-bold border border-accent-primary/20 transition-all duration-300 active:scale-95 backdrop-blur-md shadow-lg shadow-accent-primary/10";
                 else btn.className = "px-4 py-1.5 rounded-full glass text-gray-400 text-xs font-bold border border-white/10 hover:bg-white/10 hover:text-white transition-all duration-300 active:scale-95";
             });
@@ -867,12 +875,12 @@
             list.innerHTML = userNews.map((n, i) => `
                 <div class="bg-[#262626] p-3 rounded-lg border border-gray-700 flex justify-between items-start group hover:border-accent-primary/50 transition-colors animate-entry" style="animation-delay: ${i * 0.05}s">
                     <div>
-                        <h5 class="font-bold text-sm text-gray-200 group-hover:text-white transition-colors">${n.title}</h5>
+                        <h4 class="font-bold text-sm text-gray-200 group-hover:text-white transition-colors">${n.title}</h4>
                         <p class="text-xs text-gray-500 mt-1 line-clamp-1">${n.body}</p>
                     </div>
                     <div class="flex gap-2 opacity-50 group-hover:opacity-100 transition-opacity">
-                        <button onclick="editNews(${n.news_id}, '${n.title.replace(/'/g, "\\'")}', '${n.body.replace(/'/g, "\\'")}')" class="text-gray-400 hover:text-accent-primary transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
-                        <button onclick="deleteNews(${n.news_id})" class="text-gray-400 hover:text-red-500 transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                        <button type="button" aria-label="Edit story" title="Edit story" onclick="editNews(${n.news_id}, '${n.title.replace(/'/g, "\\'")}', '${n.body.replace(/'/g, "\\'")}')" class="text-gray-400 hover:text-accent-primary transition-colors"><svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
+                        <button type="button" aria-label="Delete story" title="Delete story" onclick="deleteNews(${n.news_id})" class="text-gray-400 hover:text-red-500 transition-colors"><svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
                     </div>
                 </div>
             `).join('');
@@ -931,13 +939,19 @@
 
         function toggleUserTray() {
             const sidebar = document.getElementById('userSidebar');
+            const toggleBtn = document.getElementById('toggleTrayBtn');
             sidebar.classList.toggle('-translate-x-full');
+            const isExpanded = !sidebar.classList.contains('-translate-x-full');
+            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
         }
         document.addEventListener('click', (e) => {
             const sidebar = document.getElementById('userSidebar');
             const toggleBtn = document.getElementById('toggleTrayBtn');
             if (!sidebar.classList.contains('-translate-x-full')) {
-                if (!sidebar.contains(e.target) && !toggleBtn.contains(e.target)) sidebar.classList.add('-translate-x-full');
+                if (!sidebar.contains(e.target) && !toggleBtn.contains(e.target)) {
+                    sidebar.classList.add('-translate-x-full');
+                    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+                }
             }
         });
     </script>
