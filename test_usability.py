@@ -628,3 +628,55 @@ def test_a11y_templates_preserve_visible_focus_indicators():
     index_src = _read_template("index.html")
     assert ".glass-input:focus" in index_src
     assert "focus:border-accent-" in index_src
+
+
+# --- 7. COLOR CONTRAST (WCAG 1.4.3) & USER-FACING FEEDBACK / USABILITY ---
+
+
+@pytest.mark.parametrize(
+    "fg_hex,bg_hex,min_ratio,context",
+    [
+        ("#e5e5e5", "#050505", 7.0, "Primary body text on page background"),
+        ("#ffffff", "#121212", 7.0, "Modal headings on modal surface"),
+        ("#ffffff", "#171717", 7.0, "Card titles on card surface"),
+        ("#ffffff", "#262626", 7.0, "Input text on input surface"),
+        ("#9ca3af", "#050505", 4.5, "Muted gray-400 labels on page background"),
+        ("#9ca3af", "#121212", 4.5, "Muted gray-400 text on modal background"),
+        ("#9ca3af", "#262626", 4.5, "Muted gray-400 text on card item surface"),
+        ("#ffffff", "#6366f1", 3.0, "Bold white button text on accent-primary"),
+    ],
+)
+def test_a11y_color_palette_meets_wcag_contrast_ratios(fg_hex, bg_hex, min_ratio, context):
+    ratio = _contrast_ratio(fg_hex, bg_hex)
+    assert ratio >= min_ratio, f"{context} ({fg_hex} on {bg_hex}) contrast {ratio:.2f} < {min_ratio}"
+
+
+def test_usability_portal_provides_empty_loading_and_confirmation_feedback():
+    index_src = _read_template("index.html")
+    assert "No stories found." in index_src
+    assert "No stories yet." in index_src
+    assert "Generating Magic..." in index_src
+    assert 'confirm("Delete this story?")' in index_src
+    assert "btn.innerText = 'Switching...';" in index_src
+    assert "btn.disabled = true;" in index_src
+
+
+def test_usability_personalized_greeting_tracks_signed_in_reader(rendered_pages):
+    client = rendered_pages["client"]
+    assert "imtiaz_reader" in rendered_pages["index_html"]
+
+    me = client.get("/api/auth/me").get_json()["user"]
+    uid = me["id"]
+    assert client.put(
+        f"/api/users/{uid}",
+        json={
+            "username": "md_abu_imtiaz",
+            "email": "imtiaz@example.com",
+            "age": "24",
+            "contact_number": "555-0142",
+        },
+    ).status_code == 200
+
+    refreshed_html = client.get("/").get_data(as_text=True)
+    assert "md_abu_imtiaz" in refreshed_html
+    assert "imtiaz_reader" not in refreshed_html
