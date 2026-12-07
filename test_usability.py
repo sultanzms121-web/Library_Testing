@@ -592,3 +592,39 @@ def test_usability_api_error_messages_are_clear_and_actionable(ui_client):
     missing = client.put("/api/news/9999", json={"title": "T", "body": "B"})
     assert missing.status_code == 404
     assert missing.get_json()["error"] == "News not found"
+
+
+# --- 6. MODAL DIALOG SEMANTICS, FOCUS & KEYBOARD NAVIGATION (WCAG 2.1.1, 2.1.2, 4.1.2) ---
+
+
+@pytest.mark.parametrize("modal_id", ["switchUserModal", "userModal", "readModal"])
+def test_a11y_modals_expose_dialog_role_aria_modal_and_valid_title(rendered_pages, modal_id):
+    dom = rendered_pages["index_dom"]
+    modal_attrs = dom.elements_by_id[modal_id]["attrs"]
+    assert modal_attrs.get("role") == "dialog"
+    assert modal_attrs.get("aria-modal") == "true"
+
+    title_id = modal_attrs.get("aria-labelledby")
+    assert title_id and title_id in dom.elements_by_id
+    assert dom.elements_by_id[title_id]["tag"] in ("h1", "h2", "h3", "h4")
+
+
+def test_a11y_modals_support_escape_key_dismissal_and_live_feed(rendered_pages):
+    dom = rendered_pages["index_dom"]
+    assert dom.elements_by_id["newsFeed"]["attrs"].get("aria-live") == "polite"
+
+    index_src = _read_template("index.html")
+    assert "e.key !== 'Escape'" in index_src
+    assert "closeReadModal()" in index_src
+    assert "closeSwitchModal()" in index_src
+    assert "closeUserModal()" in index_src
+
+
+def test_a11y_templates_preserve_visible_focus_indicators():
+    login_src = _read_template("login.html")
+    assert ".glass-input:focus" in login_src
+    assert "box-shadow:" in login_src and "border-color:" in login_src
+
+    index_src = _read_template("index.html")
+    assert ".glass-input:focus" in index_src
+    assert "focus:border-accent-" in index_src
